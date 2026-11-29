@@ -2,7 +2,7 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { getLocalMovies, getLocalMoviesByCategory } from "@/lib/movies";
 import { getCategories } from "@/lib/categories";
-import HomeHero from "@/components/local/HomeHero";
+import HomeHero, { type HeroItem } from "@/components/local/HomeHero";
 import MovieRow from "@/components/local/MovieRow";
 
 export const metadata: Metadata = {
@@ -31,15 +31,17 @@ export default async function HomePage() {
   );
   const visibleRows = rows.filter((r) => r.movies.length > 0);
 
-  // Баннер: "баннерт ашиглах" ангиллын хамгийн шинэ кино, байхгүй бол хамгийн шинэ кино
+  // Баннер (хажуу тийш гүйлгэдэг слайдер): "баннерт ашиглах" ангиллын хамгийн шинэ 8 кино, байхгүй бол хамгийн шинэ 8 кино
   const heroCat = categories.find((c) => c.is_hero);
-  const heroMovies = heroCat ? await getLocalMoviesByCategory(heroCat.id, 1) : [];
-  const featured = heroMovies[0] ?? all[0];
-  const badge = heroMovies[0] && heroCat ? heroCat.name : "Шинэ";
+  const heroMovies = heroCat ? await getLocalMoviesByCategory(heroCat.id, 8) : [];
+  const heroItems: HeroItem[] =
+    heroMovies.length > 0 && heroCat
+      ? heroMovies.map((movie) => ({ movie, badge: heroCat.name }))
+      : all.slice(0, 8).map((movie) => ({ movie, badge: "Шинэ" }));
 
   return (
     <div className="app-bg-enhanced mt-16 pb-10">
-      <HomeHero movie={featured} badge={badge} />
+      <HomeHero items={heroItems} />
       <div className="container mx-auto space-y-8 px-4 pt-6 sm:space-y-10">
         {visibleRows.length > 0 ? (
           visibleRows.map(({ category, movies }) => (
