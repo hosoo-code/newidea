@@ -151,25 +151,46 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
       window.addEventListener("beforeunload", warn);
       wake = (await nav.wakeLock?.request("screen").catch(() => null)) ?? null; // upload хийх үед дэлгэц унтрахаас сэргийлнэ
 
-      let done = 0;
-      for (let n = 1; n <= total; n++) {
-        const blob = file.slice((n - 1) * partSize, Math.min(n * partSize, file.size));
-        setPartInfo(`${n}/${total}`);
-        for (let attempt = 0; ; attempt++) {
-          try {
-            if (!navigator.onLine) await sleep(3000);
-            const { url } = await api({ action: "sign", key, uploadId, partNumber: n });
-            await putPart(url, blob, (loaded) => setProgress(Math.round(((done + loaded) / file.size) * 100)));
-            break;
-          } catch (err) {
-            if (attempt >= 5) throw new Error(`${n}-р хэсэг 6 удаа амжилтгүй боллоо: ${(err as Error).message}`);
-            setPartInfo(`${n}/${total} · дахин оролдож байна (${attempt + 1})`);
-            await sleep(Math.min(1000 * 2 ** attempt, 15000));
+      // Хэд хэдэн хэсгийг зэрэг илгээж хурдыг нэмнэ (нэг холболт утасны сүлжээг бүрэн ашигладаггүй)
+      const CONCURRENCY = 4;
+      const loaded = new Array<number>(total).fill(0);
+      const report = () => setProgress(Math.round((loaded.reduce((x, y) => x + y, 0) / file.size) * 100));
+      const state = { next: 1, finished: 0, failed: null as Error | null };
+
+      const worker = async () => {
+        while (!state.failed) {
+          const n = state.next++;
+          if (n > total) return;
+          const blob = file.slice((n - 1) * partSize, Math.min(n * partSize, file.size));
+          for (let attempt = 0; ; attempt++) {
+            if (state.failed) return;
+            try {
+              if (!navigator.onLine) await sleep(3000);
+              const { url } = await api({ action: "sign", key, uploadId, partNumber: n });
+              await putPart(url, blob, (l) => {
+                loaded[n - 1] = l;
+                report();
+              });
+              loaded[n - 1] = blob.size;
+              report();
+              break;
+            } catch (err) {
+              loaded[n - 1] = 0;
+              if (attempt >= 5) {
+                state.failed = new Error(`${n}-р хэсэг 6 удаа амжилтгүй боллоо: ${(err as Error).message}`);
+                return;
+              }
+              setPartInfo(`${state.finished}/${total} · ${n}-р хэсгийг дахин оролдож байна (${attempt + 1})`);
+              await sleep(Math.min(1000 * 2 ** attempt, 15000));
+            }
           }
+          state.finished++;
+          setPartInfo(`${state.finished}/${total}`);
         }
-        done += blob.size;
-        setProgress(Math.round((done / file.size) * 100));
-      }
+      };
+      setPartInfo(`0/${total}`);
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, total) }, worker));
+      if (state.failed) throw state.failed;
 
       await api({ action: "complete", key, uploadId, totalParts: total });
       set("video_url", publicUrl);
