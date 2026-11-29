@@ -65,6 +65,7 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
+  const [partInfo, setPartInfo] = useState("");
 
   const set = (k: keyof FormState, v: string | boolean | number[]) => setF((p) => ({ ...p, [k]: v }));
 
@@ -111,36 +112,77 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
     set(key, json.url);
   }
 
+  // Том видеог 16MB-ийн хэсгүүдэд хувааж upload хийнэ. Хэсэг бүр амжилтгүй бол автоматаар дахин оролдоно.
   async function uploadVideo(file: File) {
-    const res = await fetch("/api/admin/r2-presign", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contentType: file.type }),
-    });
-    const json = await res.json();
-    if (!res.ok) return toast.error(json.error ?? "Алдаа гарлаа");
+    const api = async (payload: Record<string, unknown>) => {
+      const res = await fetch("/api/admin/r2-multipart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? `Алдаа (${res.status})`);
+      return json;
+    };
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const putPart = (url: string, blob: Blob, onProgress: (loaded: number) => void) =>
+      new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", url);
+        xhr.timeout = 5 * 60 * 1000; // 5 минутад хариу ирэхгүй бол таслаад дахин оролдоно
+        xhr.upload.onprogress = (e) => onProgress(e.loaded);
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`HTTP ${xhr.status}`)));
+        xhr.onerror = () => reject(new Error("Сүлжээний алдаа"));
+        xhr.ontimeout = () => reject(new Error("Хугацаа хэтэрлээ"));
+        xhr.send(blob);
+      });
 
-    setProgress(0);
-    // 0 = сүлжээ/CORS-ээр хаагдсан, бусад нь R2-ийн HTTP статус
-    const status = await new Promise<number>((resolve) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("PUT", json.uploadUrl);
-      xhr.setRequestHeader("Content-Type", file.type);
-      xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(Math.round((e.loaded / e.total) * 100));
-      xhr.onload = () => resolve(xhr.status);
-      xhr.onerror = () => resolve(0);
-      xhr.send(file);
-    });
-    setProgress(null);
-    if (status < 200 || status >= 300) {
-      return toast.error(
-        status === 0
-          ? "R2 руу холбогдож чадсангүй (bucket CORS эсвэл сүлжээг шалгана уу)"
-          : `R2 руу upload амжилтгүй (HTTP ${status}). Token-ий эрх, bucket-ийн нэрийг шалгана уу`
-      );
+    const nav = navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } };
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    let wake: { release(): Promise<void> } | null = null;
+    let init: { uploadId: string; key: string; publicUrl: string; partSize: number } | null = null;
+
+    try {
+      init = await api({ action: "create", contentType: file.type });
+      const { uploadId, key, publicUrl, partSize } = init!;
+      const total = Math.ceil(file.size / partSize);
+
+      setProgress(0);
+      window.addEventListener("beforeunload", warn);
+      wake = (await nav.wakeLock?.request("screen").catch(() => null)) ?? null; // upload хийх үед дэлгэц унтрахаас сэргийлнэ
+
+      let done = 0;
+      for (let n = 1; n <= total; n++) {
+        const blob = file.slice((n - 1) * partSize, Math.min(n * partSize, file.size));
+        setPartInfo(`${n}/${total}`);
+        for (let attempt = 0; ; attempt++) {
+          try {
+            if (!navigator.onLine) await sleep(3000);
+            const { url } = await api({ action: "sign", key, uploadId, partNumber: n });
+            await putPart(url, blob, (loaded) => setProgress(Math.round(((done + loaded) / file.size) * 100)));
+            break;
+          } catch (err) {
+            if (attempt >= 5) throw new Error(`${n}-р хэсэг 6 удаа амжилтгүй боллоо: ${(err as Error).message}`);
+            setPartInfo(`${n}/${total} · дахин оролдож байна (${attempt + 1})`);
+            await sleep(Math.min(1000 * 2 ** attempt, 15000));
+          }
+        }
+        done += blob.size;
+        setProgress(Math.round((done / file.size) * 100));
+      }
+
+      await api({ action: "complete", key, uploadId, totalParts: total });
+      set("video_url", publicUrl);
+      toast.success("Видео R2 руу орлоо – “Хадгалах” дарна уу");
+    } catch (err) {
+      if (init) await api({ action: "abort", key: init.key, uploadId: init.uploadId }).catch(() => {});
+      toast.error((err as Error).message || "R2 руу upload амжилтгүй");
+    } finally {
+      window.removeEventListener("beforeunload", warn);
+      wake?.release().catch(() => {});
+      setPartInfo("");
+      setProgress(null);
     }
-    set("video_url", json.publicUrl);
-    toast.success("Видео R2 руу орлоо – “Хадгалах” дарна уу");
   }
 
   async function submit(e: React.FormEvent) {
@@ -314,7 +356,7 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
         <div className="space-y-3">
           <input className={field} value={f.video_url} onChange={(e) => set("video_url", e.target.value)} placeholder="https://... (.mp4 / .m3u8 / embed)" />
           <label className={`${ghostBtn} w-full cursor-pointer ${progress !== null ? "opacity-60 pointer-events-none" : ""}`}>
-            {progress !== null ? `Upload хийж байна… ${progress}%` : "🎬 MP4 файл R2 руу upload хийх"}
+            {progress !== null ? `Upload хийж байна… ${progress}%${partInfo ? ` (${partInfo})` : ""}` : "🎬 MP4 файл R2 руу upload хийх"}
             <input type="file" accept="video/mp4,video/webm" hidden disabled={progress !== null} onChange={(e) => e.target.files?.[0] && uploadVideo(e.target.files[0])} />
           </label>
           {progress !== null && (
