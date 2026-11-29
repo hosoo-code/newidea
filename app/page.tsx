@@ -4,6 +4,7 @@ import { getLocalMovies, getLocalMoviesByCategory } from "@/lib/movies";
 import { getCategories } from "@/lib/categories";
 import HomeHero, { type HeroItem } from "@/components/local/HomeHero";
 import MovieRow from "@/components/local/MovieRow";
+import GuestBanner from "@/components/local/GuestBanner";
 
 export const metadata: Metadata = {
   title: "Нүүр | Kino Mangas",
@@ -43,6 +44,7 @@ export default async function HomePage() {
     <div className="app-bg-enhanced mt-16 pb-10">
       <HomeHero items={heroItems} />
       <div className="container mx-auto space-y-8 px-4 pt-6 sm:space-y-10">
+        <GuestBanner />
         {visibleRows.length > 0 ? (
           visibleRows.map(({ category, movies }) => (
             <MovieRow key={category.id} title={category.name} movies={movies} href={`/films?cat=${category.id}`} />

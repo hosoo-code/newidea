@@ -8,12 +8,21 @@ export default function AccountLink() {
   const { loggedIn, isAdmin } = useMe();
   if (!loggedIn) {
     return (
-      <Link
-        href="/login"
-        className="hidden sm:inline-flex h-9 items-center rounded-xl bg-theme-primary px-4 text-sm font-semibold text-black transition-all hover:brightness-110 active:scale-95"
-      >
-        Нэвтрэх
-      </Link>
+      <>
+        <Link
+          href="/login?mode=up"
+          className="hidden sm:inline-flex h-9 items-center rounded-xl border border-gray-700 px-4 text-sm font-semibold text-white transition-colors hover:border-theme-primary hover:text-theme-primary active:scale-95"
+        >
+          Бүртгүүлэх
+        </Link>
+        {/* Гар утсан дээр ч цэс нээлгүйгээр шууд харагдана */}
+        <Link
+          href="/login"
+          className="inline-flex h-9 items-center rounded-xl bg-theme-primary px-3.5 text-sm font-semibold text-black transition-all hover:brightness-110 active:scale-95 sm:px-4"
+        >
+          Нэвтрэх
+        </Link>
+      </>
     );
   }
   return (

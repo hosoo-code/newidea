@@ -6,8 +6,8 @@ import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { normalizePhone } from "@/lib/phone";
 import PinInput from "./PinInput";
 
-export default function AuthForm({ next }: { next: string }) {
-  const [mode, setMode] = useState<"in" | "up">("in");
+export default function AuthForm({ next, initialMode = "in" }: { next: string; initialMode?: "in" | "up" }) {
+  const [mode, setMode] = useState<"in" | "up">(initialMode);
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
