@@ -9,8 +9,8 @@ const Logo = ({ size = "sm" }: { size?: "sm" | "lg" }) => {
       <img
         src="/logo.png"
         alt="Kino Mangas"
-        width={616}
-        height={800}
+        width={900}
+        height={636}
         className={size === "lg" ? "h-28 w-auto" : "h-14 w-auto py-0.5"}
       />
     </Link>
