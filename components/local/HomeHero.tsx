@@ -68,12 +68,13 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
                 draggable={false}
                 className="absolute inset-0 h-full w-full select-none object-cover object-top"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0a0f1c] via-black/50 to-black/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0a0f1c] via-black/45 to-black/10" />
+              <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/20 to-transparent" />
               <div className="absolute inset-x-0 bottom-0 mx-auto max-w-7xl space-y-3 px-4 pb-14 sm:px-8">
-                <span className="inline-block rounded-md bg-theme-primary px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-black">
+                <span className="inline-block rounded-full bg-theme-primary px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-black shadow-lg shadow-black/40">
                   {badge}
                 </span>
-                <h1 className="line-clamp-2 text-3xl font-extrabold leading-tight text-white sm:text-5xl">{movie.title}</h1>
+                <h1 className="line-clamp-2 text-3xl font-extrabold leading-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)] sm:text-5xl">{movie.title}</h1>
                 <p className="text-sm text-gray-200">
                   {rating > 0 && <span className="font-semibold text-yellow-400">★ {rating.toFixed(1)}</span>}
                   {movie.release_year ? ` · ${movie.release_year}` : ""}
@@ -91,7 +92,7 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
                 {movie.overview && <p className="line-clamp-2 max-w-xl text-sm text-gray-300">{movie.overview}</p>}
                 <Link
                   href={`/films/${movie.id}`}
-                  className="mt-1 inline-flex items-center gap-2 rounded-xl bg-theme-primary px-6 py-3 font-semibold text-black transition-transform active:scale-95"
+                  className="mt-1 inline-flex items-center gap-2 rounded-2xl bg-theme-primary px-7 py-3.5 text-base font-bold text-black shadow-lg shadow-yellow-500/20 transition-all hover:brightness-110 active:scale-95"
                 >
                   <Play className="h-5 w-5 fill-current" /> Үзэх
                 </Link>
@@ -103,6 +104,9 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
 
       {count > 1 && (
         <>
+          <div className="pointer-events-none absolute right-4 top-4 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md">
+            {active + 1} / {count}
+          </div>
           <div className="pointer-events-none absolute inset-x-0 bottom-4 flex items-center justify-center gap-2">
             {items.map(({ movie }, i) => (
               <button
@@ -114,7 +118,7 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
                   goTo(i);
                 }}
                 className={`pointer-events-auto h-2 rounded-full transition-all duration-300 ${
-                  i === active ? "w-8 bg-white" : "w-2 bg-white/40"
+                  i === active ? "w-8 bg-theme-primary" : "w-2 bg-white/40"
                 }`}
               />
             ))}
