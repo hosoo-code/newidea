@@ -15,8 +15,8 @@ export default function SearchPage() {
     <div className="app-bg-enhanced mt-24">
       <PageTitle
         segments={[
-          { text: "Explore, Discover, and" },
-          { text: " Watch", isPrimary: true },
+          { text: "Кино" },
+          { text: " хайх", isPrimary: true },
         ]}
       />
       <Suspense fallback={<PageLoading>Хайлтыг ачаалж байна...</PageLoading>}>

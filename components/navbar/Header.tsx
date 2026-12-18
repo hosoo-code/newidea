@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
 import Logo from "./Logo";
-import AiSuggestionLink from "./AiSuggestionLink";
 import MobileMenu from "./MobileMenu";
 import AccountLink from "./AccountLink";
 import NavLinks from "./NavLinks";
@@ -17,7 +16,6 @@ const Header = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <AiSuggestionLink />
 
           <Link
             href="/search"
