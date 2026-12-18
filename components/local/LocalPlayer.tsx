@@ -4,75 +4,6 @@ import { Play, Pause, RotateCcw, RotateCw, Volume2, VolumeX, Maximize, Minimize,
 
 // ⚠️ Эдгээр нь зөвхөн саад (deterrent). Утасны камер, гадны төхөөрөмж, зарим screen recorder-ийг
 // браузераас бүрэн хориглох боломжгүй. Бодит хамгаалалт = DRM (Widevine/FairPlay).
-// Watermark нь дэлгэц бичсэн/зураг авсан тохиолдолд задруулсан хэрэглэгчийг тодорхойлоход тусална.
-
-type Pos = { top: number; left: number };
-const rand = (min: number, max: number) => min + Math.random() * (max - min);
-const randomPos = (): Pos => ({ top: rand(6, 82), left: rand(4, 62) });
-
-function Watermark({ text, onTamper }: { text: string; onTamper: () => void }) {
-  const [a, setA] = useState<Pos>({ top: 10, left: 8 });
-  const [b, setB] = useState<Pos>({ top: 70, left: 45 });
-  const [now, setNow] = useState(() => new Date());
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  // Байрлал өөрчлөгдөж байдаг тул тайрч хаах, тогтмол газар нь бүрхэх боломжгүй
-  useEffect(() => {
-    const t1 = setInterval(() => setA(randomPos()), 7000);
-    const t2 = setInterval(() => setB(randomPos()), 11000);
-    const t3 = setInterval(() => setNow(new Date()), 30000);
-    return () => {
-      clearInterval(t1);
-      clearInterval(t2);
-      clearInterval(t3);
-    };
-  }, []);
-
-  // DevTools-оор устгах/нуух оролдлогыг илрүүлнэ → видеог зогсооно
-  useEffect(() => {
-    const el = rootRef.current;
-    const parent = el?.parentElement;
-    if (!el || !parent) return;
-    const check = () => {
-      const cs = getComputedStyle(el);
-      const hidden = cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.05;
-      if (!parent.contains(el) || hidden) onTamper();
-    };
-    const mo = new MutationObserver(check);
-    mo.observe(parent, { childList: true });
-    mo.observe(el, { attributes: true, subtree: true, childList: true });
-    const iv = setInterval(check, 2000);
-    return () => {
-      mo.disconnect();
-      clearInterval(iv);
-    };
-  }, [onTamper]);
-
-  const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const label = `${text} • ${time}`;
-  const style = (p: Pos, opacity: number): React.CSSProperties => ({
-    position: "absolute",
-    top: `${p.top}%`,
-    left: `${p.left}%`,
-    opacity,
-    transition: "top 1.5s ease-in-out, left 1.5s ease-in-out",
-    color: "#fff",
-    textShadow: "0 0 3px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.7)",
-    fontSize: "clamp(10px, 1.6vw, 16px)",
-    fontWeight: 600,
-    letterSpacing: "0.04em",
-    whiteSpace: "nowrap",
-    userSelect: "none",
-    pointerEvents: "none",
-  });
-
-  return (
-    <div ref={rootRef} aria-hidden className="absolute inset-0 z-20 overflow-hidden pointer-events-none">
-      <span style={style(a, 0.35)}>{label}</span>
-      <span style={style(b, 0.22)}>{label}</span>
-    </div>
-  );
-}
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 const fmt = (t: number) => {
@@ -87,21 +18,16 @@ export default function LocalPlayer({
   title,
   poster,
   movieId,
-  viewerId,
 }: {
   url: string;
   title: string;
   poster?: string | null;
   movieId?: number;
-  viewerId?: string | null; // нэвтэрсэн хэрэглэгчийн id (watermark-д)
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [shield, setShield] = useState(false);
   const isFile = /\.(mp4|webm|ogg)(\?.*)?$/i.test(url.split("?")[0]) || /\.m3u8/i.test(url);
-  // UUID-ийн эхний 8 тэмдэгт (бүтэн id-аар profiles хүснэгтээс хайж олно)
-  // Нэвтрээгүй зочин (үнэгүй кино) – ID байхгүй тул брэндийн watermark
-  const wmText = viewerId ? `ID: ${viewerId.slice(0, 8)}` : "Kino Mangas";
 
   // --- Тоглуулагчийн төлөв ---
   const [playing, setPlaying] = useState(false);
@@ -118,11 +44,6 @@ export default function LocalPlayer({
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTap = useRef<{ t: number; side: "l" | "r" | "c" }>({ t: 0, side: "c" });
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const onTamper = useCallback(() => {
-    videoRef.current?.pause();
-    setShield(true);
-  }, []);
 
   const wake = useCallback(() => {
     setShowUI(true);
@@ -174,14 +95,13 @@ export default function LocalPlayer({
     wake();
   };
 
-  // Видеоны native fullscreen нь зөвхөн <video>-г томруулж watermark-г алдагдуулдаг тул
-  // watermark-тай хамт container-ийг бүтэн дэлгэц болгоно.
+  // Видеоны native fullscreen нь зөвхөн <video>-г томруулдаг тул container-ийг бүтэн дэлгэц болгоно.
   const toggleFullscreen = () => {
     const box = boxRef.current;
     if (!box) return;
     if (document.fullscreenElement) document.exitFullscreen?.();
     else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
-    else (videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.(); // iOS Safari (watermark харагдахгүй)
+    else (videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.(); // iOS Safari
   };
 
   // Бүтэн дэлгэцэд орохдоо утсыг хэвтээ болгоно
@@ -366,8 +286,6 @@ export default function LocalPlayer({
             {/* Товшилтын давхарга: 2 товшилт = ±10 сек, төвд товшвол тоглуулах/зогсоох */}
             <div className="absolute inset-0 z-10" onClick={onTap} />
 
-            {wmText && <Watermark text={wmText} onTamper={onTamper} />}
-
             {flash && (
               <div
                 className={`absolute top-1/2 -translate-y-1/2 z-20 pointer-events-none rounded-full bg-black/60 px-4 py-3 text-white text-sm font-semibold ${
@@ -476,7 +394,7 @@ export default function LocalPlayer({
       </div>
 
       {/* Embed (iframe) линк: видео энд нээгдэхгүй/удаан байвал шууд линк рүү нь орж үзнэ.
-          Файл (mp4/m3u8) үед хамгаалалт (watermark) алгасагдахгүйн тулд харуулахгүй. */}
+          Файл (mp4/m3u8) үед харуулахгүй. */}
       {!isFile && /^https?:\/\//i.test(url) && (
         <div className="mt-3 space-y-1 text-center">
           <a

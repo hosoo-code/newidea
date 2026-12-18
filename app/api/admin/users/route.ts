@@ -19,6 +19,27 @@ export async function PATCH(req: NextRequest) {
   const { data: user, error: readErr } = await db.from("profiles").select("id,role,premium_until").eq("id", id).maybeSingle();
   if (readErr || !user) return NextResponse.json({ error: "Хэрэглэгч олдсонгүй" }, { status: 404 });
 
+  // Нэг хэрэглэгчид нэг киног шууд олгох / цуцлах (movie_purchases, payment_id = null → admin олгосон)
+  if (b?.action === "grant_movie" || b?.action === "revoke_movie") {
+    const movieId = Number(b.movieId);
+    if (!Number.isInteger(movieId) || movieId <= 0) return NextResponse.json({ error: "Киноны ID буруу" }, { status: 400 });
+    if (b.action === "grant_movie") {
+      const { data: movie } = await db.from("movies").select("id").eq("id", movieId).maybeSingle();
+      if (!movie) return NextResponse.json({ error: "Кино олдсонгүй" }, { status: 404 });
+      const { error } = await db
+        .from("movie_purchases")
+        .upsert({ user_id: id, movie_id: movieId }, { onConflict: "user_id,movie_id", ignoreDuplicates: true });
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    } else {
+      // Төлбөрөөр авсан эрхийг (payment_id байгаа) энд устгахгүй
+      const { error } = await db.from("movie_purchases").delete().eq("user_id", id).eq("movie_id", movieId).is("payment_id", null);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    revalidatePath("/admin/users");
+    revalidatePath(`/films/${movieId}`);
+    return NextResponse.json({ ok: true });
+  }
+
   let patch: { role?: "user" | "admin"; premium_until?: string | null };
 
   switch (b?.action) {

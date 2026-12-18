@@ -7,15 +7,19 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import { TMDBMovie, TMDBTVShow } from "@/lib/types";
 import { api } from "@/lib/api";
+import type { LocalMovie } from "@/lib/movies";
+import LocalMovieCard from "@/components/local/LocalMovieCard";
+import ResponsiveGrid from "@/components/layout/ResponsiveGrid";
 import { PageLoading } from "../loading/PageLoading";
 
 type ContentSource = "search" | "filter" | "none";
-const MIN_SEARCH_LENGTH = 3;
-const SEARCH_DEBOUNCE_MS = 1000;
+const MIN_SEARCH_LENGTH = 2;
+const SEARCH_DEBOUNCE_MS = 400;
 
 interface AsyncResultsSectionProps {
   isLoading: boolean;
   displayResults: (TMDBMovie | TMDBTVShow)[];
+  localResults: LocalMovie[];
   activeSource: ContentSource;
   currentError: string | null;
   statusMessage: string | null;
@@ -24,6 +28,7 @@ interface AsyncResultsSectionProps {
 const AsyncResultsSection = ({
   isLoading,
   displayResults,
+  localResults,
   activeSource,
   currentError,
   statusMessage,
@@ -52,6 +57,18 @@ const AsyncResultsSection = ({
             ? "Searching..."
             : "Discovering content..."}
         </PageLoading>
+      )}
+
+      {/* Манай өөрийн кинонууд */}
+      {!isLoading && activeSource === "search" && localResults.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-4 text-xl font-bold text-white">Манай кинонууд</h2>
+          <ResponsiveGrid>
+            {localResults.map((m) => (
+              <LocalMovieCard key={m.id} movie={m} />
+            ))}
+          </ResponsiveGrid>
+        </section>
       )}
 
       {/* Results Display */}
@@ -87,6 +104,7 @@ const SearchPageContent = () => {
   const [typedValue, setTypedValue] = useState<string>("");
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [localResults, setLocalResults] = useState<LocalMovie[]>([]);
 
   // Filter-related state
   const [filterResults, setFilterResults] = useState<
@@ -102,7 +120,7 @@ const SearchPageContent = () => {
   >([]);
 
   // Debounced search value
-  const [debouncedSearchValue] = useDebounce(typedValue, SEARCH_DEBOUNCE_MS);
+  const [debouncedSearchValue, { flush }] = useDebounce(typedValue, SEARCH_DEBOUNCE_MS);
 
   /**
    * Initialize search from URL parameters
@@ -112,7 +130,9 @@ const SearchPageContent = () => {
     if (query && query.trim() !== "") {
       setTypedValue(query);
     }
-  }, [searchParams]);
+    // Зөвхөн анх ачаалахад: URL солигдох бүрт дахин оноовол хэрэглэгчийн бичиж буй текст дарагдаж, үсэг алдагддаг байсан
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * Update URL when search value changes
@@ -128,47 +148,62 @@ const SearchPageContent = () => {
     const newURL = params.toString()
       ? `/search?${params.toString()}`
       : "/search";
-    router.push(newURL, { scroll: false });
+    router.replace(newURL, { scroll: false });
   };
 
   /**
    * Handle search functionality - completely independent of filters
    */
   useEffect(() => {
+    let cancelled = false;
+    const q = debouncedSearchValue.trim();
+
     const performSearch = async () => {
-      // Require minimum 3 characters before making API call
-      if (debouncedSearchValue.trim().length < MIN_SEARCH_LENGTH) {
+      // Хамгийн багадаа 2 тэмдэгт
+      if (q.length < MIN_SEARCH_LENGTH) {
         setSearchResults([]);
+        setLocalResults([]);
         setSearchError(null);
         setActiveSource((prev) => (prev === "search" ? "none" : prev));
         setDisplayResults([]);
+        setIsSearching(false);
         return;
       }
 
       setIsSearching(true);
       setSearchError(null);
 
-      try {
-        const result = await api.search(debouncedSearchValue);
-        setSearchResults(result.results);
-        setActiveSource("search");
-        setDisplayResults(result.results);
+      // Манай өөрийн кино + TMDB хоёрыг зэрэг хайна. Аль нэг нь алдаа гарсан ч нөгөөгийнх нь үр дүн гарна.
+      const [localRes, tmdbRes] = await Promise.allSettled([
+        fetch(`/api/movies/search?q=${encodeURIComponent(q)}`).then(async (r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return ((await r.json()) as { results: LocalMovie[] }).results ?? [];
+        }),
+        api.search(q),
+      ]);
+      if (cancelled) return;
 
-        if (result.results.length === 0) {
-          setSearchError(`No results found for "${debouncedSearchValue}"`);
-        }
-      } catch (error) {
-        console.error("Search failed:", error);
-        setSearchError("Search failed. Please try again.");
-        setSearchResults([]);
-        setActiveSource((prev) => (prev === "search" ? "none" : prev));
-        setDisplayResults([]);
-      } finally {
-        setIsSearching(false);
+      const local = localRes.status === "fulfilled" ? localRes.value : [];
+      const tmdb = tmdbRes.status === "fulfilled" ? tmdbRes.value.results ?? [] : [];
+      if (localRes.status === "rejected") console.error("Local search failed:", localRes.reason);
+      if (tmdbRes.status === "rejected") console.error("TMDB search failed:", tmdbRes.reason);
+
+      setLocalResults(local);
+      setSearchResults(tmdb);
+      setDisplayResults(tmdb);
+      setActiveSource("search");
+
+      if (local.length === 0 && tmdb.length === 0) {
+        const bothFailed = localRes.status === "rejected" && tmdbRes.status === "rejected";
+        setSearchError(bothFailed ? "Хайлт амжилтгүй боллоо. Дахин оролдоно уу." : `"${q}" гэсэн үр дүн олдсонгүй`);
       }
+      setIsSearching(false);
     };
 
     performSearch();
+    return () => {
+      cancelled = true;
+    };
   }, [debouncedSearchValue]);
 
   /**
@@ -180,6 +215,15 @@ const SearchPageContent = () => {
     if (value.trim().length >= MIN_SEARCH_LENGTH || value.trim().length === 0) {
       updateSearchURL(value);
     }
+  };
+
+  /**
+   * Enter / хайх товч: debounce-ыг хүлээлгүй шууд хайна
+   */
+  const handleSearchSubmit = (value: string) => {
+    setTypedValue(value);
+    updateSearchURL(value);
+    flush();
   };
 
   /**
@@ -208,7 +252,7 @@ const SearchPageContent = () => {
   /**
    * Determine loading state based on active source
    */
-  const isLoading = activeSource === "search" ? isSearching : isFiltering;
+  const isLoading = isSearching || (activeSource === "filter" && isFiltering);
 
   /**
    * Determine error message based on active source
@@ -221,8 +265,8 @@ const SearchPageContent = () => {
   const statusMessage: string | null = (() => {
     if (currentError) return currentError;
 
-    if (activeSource === "search" && searchResults.length > 0) {
-      return `Found ${searchResults.length} result(s) for "${debouncedSearchValue}"`;
+    if (activeSource === "search" && searchResults.length + localResults.length > 0) {
+      return `"${debouncedSearchValue.trim()}" — ${searchResults.length + localResults.length} үр дүн олдлоо`;
     }
 
     if (activeSource === "filter" && filterResults.length > 0) {
@@ -235,7 +279,7 @@ const SearchPageContent = () => {
   return (
     <div className="container mx-auto px-4 pb-12">
       {/* Search Bar Section - Static */}
-      <SearchBar onTyping={handleSearchInput} initialValue={typedValue} />
+      <SearchBar onTyping={handleSearchInput} onSearch={handleSearchSubmit} initialValue={typedValue} />
 
       {/* Filter Section - Static wrapper, async content inside */}
       <FilterWrapper
@@ -249,6 +293,7 @@ const SearchPageContent = () => {
         <AsyncResultsSection
           isLoading={isLoading}
           displayResults={displayResults}
+          localResults={localResults}
           activeSource={activeSource}
           currentError={currentError}
           statusMessage={statusMessage}

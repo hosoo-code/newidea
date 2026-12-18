@@ -187,3 +187,50 @@ export async function getLocalMoviesByCategory(categoryId: number, limit = 15): 
     return [];
   }
 }
+
+// Хайлтын текстийг PostgREST .or()/ilike-д аюулгүй болгоно
+export const cleanSearch = (q: string) =>
+  q.replace(/[%_\\,().*"']/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+
+// Нийтийн хайлт: нийтлэгдсэн кинонуудаас нэр (монгол/эх нэр)-ээр
+export async function searchLocalMovies(q: string, limit = 24): Promise<LocalMovie[]> {
+  const s = cleanSearch(q);
+  if (s.length < 2) return [];
+  try {
+    const { data, error } = await supabasePublic()
+      .from("movies")
+      .select("*")
+      .eq("published", true)
+      .or(`title.ilike.%${s}%,original_title.ilike.%${s}%`)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    return (data as LocalMovie[]) ?? [];
+  } catch (e) {
+    console.error("[movies] searchLocalMovies failed:", e);
+    return [];
+  }
+}
+
+export interface MovieOption {
+  id: number;
+  title: string;
+  original_title: string | null;
+  release_year: number | null;
+  poster_url: string | null;
+  published: boolean;
+}
+
+// Admin: хэрэглэгчид олгох киног нэрээр хайх (draft-ыг оролцуулна). Хоосон бол сүүлд нэмсэн 20.
+export async function adminSearchMovies(q: string, limit = 20): Promise<MovieOption[]> {
+  const s = cleanSearch(q);
+  let query = supabaseAdmin()
+    .from("movies")
+    .select("id,title,original_title,release_year,poster_url,published")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (s) query = query.or(`title.ilike.%${s}%,original_title.ilike.%${s}%`);
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data as MovieOption[]) ?? [];
+}

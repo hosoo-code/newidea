@@ -139,11 +139,9 @@ const SearchBar = ({
         {isFocused && searchValue && (
           <div className="absolute top-full left-0 right-0 mt-2 bg-black/95 backdrop-blur-lg border border-gray-700 rounded-xl shadow-xl z-50">
             <div className="p-3 text-gray-400 text-sm">
-              {searchValue.length < 3
-                ? `Type ${3 - searchValue.length} more character${
-                    3 - searchValue.length !== 1 ? "s" : ""
-                  } to search`
-                : `Press Enter or click search to find "${searchValue}"`}
+              {searchValue.trim().length < 2
+                ? "Хайхын тулд хамгийн багадаа 2 тэмдэгт бичнэ үү"
+                : `Enter дарж "${searchValue}" хайна`}
             </div>
           </div>
         )}
