@@ -5,6 +5,7 @@ import { getCategories } from "@/lib/categories";
 import HomeHero, { type HeroItem } from "@/components/local/HomeHero";
 import MovieRow from "@/components/local/MovieRow";
 import GuestBanner from "@/components/local/GuestBanner";
+import { signPlaybackUrl } from "@/lib/r2";
 
 export const metadata: Metadata = {
   title: "Нүүр | Kino Mangas",
@@ -36,10 +37,17 @@ export default async function HomePage() {
   const heroCat = categories.find((c) => c.is_hero);
   const heroMovies = heroCat ? await getLocalMoviesByCategory(heroCat.id, 10) : [];
   const heroIds = new Set(heroMovies.map((m) => m.id));
-  const heroItems: HeroItem[] = [
+  const baseHero = [
     ...heroMovies.map((movie) => ({ movie, badge: heroCat!.name })),
     ...all.filter((m) => !heroIds.has(m.id)).map((movie) => ({ movie, badge: "Шинэ" })),
   ].slice(0, 10);
+  // Баннер дээр trailer автоматаар тоглоно (R2 файл бол signed URL)
+  const heroItems: HeroItem[] = await Promise.all(
+    baseHero.map(async (it) => ({
+      ...it,
+      trailerUrl: it.movie.trailer_url ? await signPlaybackUrl(it.movie.trailer_url).catch(() => null) : null,
+    }))
+  );
 
   return (
     <div className="app-bg-enhanced mt-16 pb-10">

@@ -2,20 +2,34 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play, Volume2, VolumeX } from "lucide-react";
 import type { LocalMovie } from "@/lib/movies";
 
 export interface HeroItem {
   movie: LocalMovie;
   badge: string;
+  trailerUrl?: string | null; // тоглуулахад бэлэн (R2 бол signed) trailer линк
 }
+
+const isFileUrl = (u: string) => /\.(mp4|webm)$/i.test(u.split("?")[0]);
+const isEmbedUrl = (u: string) => /^https:\/\/(www\.youtube-nocookie\.com\/embed\/|player\.vimeo\.com\/video\/)/.test(u);
+// Embed-ийг дуугүй, удирдлагагүй, автоматаар эхлүүлнэ
+const autoplayEmbed = (u: string) =>
+  u + (u.includes("?") ? "&" : "?") + (u.includes("vimeo") ? "autoplay=1&muted=1&background=1" : "autoplay=1&mute=1&controls=0&playsinline=1&modestbranding=1");
+
+const EMBED_PREVIEW_MS = 30000; // embed-ийн төгсгөлийг мэдэх боломжгүй тул 30 сек үзүүлээд зураг руу буцна
 
 // Нүүрний баннер – хажуу тийш гүйлгэж (swipe) үзэх слайдер. Доор нь цэгэн заагч, 5 секунд тутам автоматаар шилжинэ.
 export default function HomeHero({ items }: { items: HeroItem[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pausedUntil = useRef(0);
   const [active, setActive] = useState(0);
+  const [trailerOn, setTrailerOn] = useState(false); // идэвхтэй слайд дээр trailer тоглож байна
+  const [ready, setReady] = useState(false); // trailer-ийн эхний кадр гарсан (fade-in)
+  const [muted, setMuted] = useState(true);
+  const trailerRef = useRef(false);
   const count = items.length;
+  const activeTrailer = items[active]?.trailerUrl ?? null;
 
   const goTo = (i: number) => {
     const el = scroller.current;
@@ -34,12 +48,44 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
     if (count < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const t = setInterval(() => {
       const el = scroller.current;
-      if (!el || Date.now() < pausedUntil.current) return;
+      if (!el || trailerRef.current || Date.now() < pausedUntil.current) return;
       const next = (Math.round(el.scrollLeft / el.clientWidth) + 1) % count;
       el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
     }, 5000);
     return () => clearInterval(t);
   }, [count]);
+
+  // Слайд идэвхжээд 1.5 сек өнгөрвөл trailer-ийг дуугүй, автоматаар эхлүүлнэ (Data saver / motion багасгасан үед эхлүүлэхгүй)
+  useEffect(() => {
+    setTrailerOn(false);
+    setReady(false);
+    trailerRef.current = false;
+    if (!activeTrailer || !(isFileUrl(activeTrailer) || isEmbedUrl(activeTrailer))) return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let hide: ReturnType<typeof setTimeout> | undefined;
+    const t = setTimeout(() => {
+      trailerRef.current = true;
+      setTrailerOn(true);
+      if (!isFileUrl(activeTrailer)) {
+        setReady(true);
+        hide = setTimeout(stopTrailer, EMBED_PREVIEW_MS);
+      }
+    }, 1500);
+    return () => {
+      clearTimeout(t);
+      if (hide) clearTimeout(hide);
+      trailerRef.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, activeTrailer]);
+
+  const stopTrailer = () => {
+    trailerRef.current = false;
+    setTrailerOn(false);
+    setReady(false);
+    pausedUntil.current = Date.now() + 500; // дараагийн тикээр дараагийн слайд руу шилжинэ
+  };
 
   const pause = () => {
     pausedUntil.current = Date.now() + 8000;
@@ -55,7 +101,8 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
         onTouchMove={pause}
         className="flex h-full w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {items.map(({ movie, badge }, i) => {
+        {items.map((item, i) => {
+          const { movie, badge } = item;
           const img = movie.backdrop_url || movie.poster_url || "https://i.imgur.com/wjVuAGb.png";
           const rating = Number(movie.rating ?? 0);
           return (
@@ -68,6 +115,35 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
                 draggable={false}
                 className="absolute inset-0 h-full w-full select-none object-cover object-top"
               />
+              {trailerOn && i === active && item.trailerUrl && (
+                isFileUrl(item.trailerUrl) ? (
+                  <video
+                    key={item.trailerUrl}
+                    src={item.trailerUrl}
+                    autoPlay
+                    muted={muted}
+                    playsInline
+                    preload="auto"
+                    disablePictureInPicture
+                    controlsList="nodownload noremoteplayback"
+                    onPlaying={() => setReady(true)}
+                    onEnded={stopTrailer}
+                    onError={stopTrailer}
+                    onContextMenu={(e) => e.preventDefault()}
+                    className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${ready ? "opacity-100" : "opacity-0"}`}
+                  />
+                ) : (
+                  <iframe
+                    key={item.trailerUrl}
+                    src={autoplayEmbed(item.trailerUrl)}
+                    title={`${movie.title} trailer`}
+                    allow="autoplay; encrypted-media; picture-in-picture"
+                    referrerPolicy="no-referrer"
+                    tabIndex={-1}
+                    className="pointer-events-none absolute left-1/2 top-1/2 h-[56.25vw] min-h-full w-[177.78vh] min-w-full -translate-x-1/2 -translate-y-1/2 border-0"
+                  />
+                )
+              )}
               <div className="absolute inset-0 bg-gradient-to-t from-[#0a0f1c] via-black/45 to-black/10" />
               <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/20 to-transparent" />
               <div className="absolute inset-x-0 bottom-0 mx-auto max-w-7xl space-y-3 px-4 pb-14 sm:px-8">
@@ -101,6 +177,17 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
           );
         })}
       </div>
+
+      {trailerOn && ready && activeTrailer && isFileUrl(activeTrailer) && (
+        <button
+          type="button"
+          aria-label={muted ? "Дууг нээх" : "Дууг хаах"}
+          onClick={() => setMuted((m) => !m)}
+          className="absolute bottom-12 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-black/50 text-white backdrop-blur-md active:scale-95 sm:bottom-14"
+        >
+          {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+        </button>
+      )}
 
       {count > 1 && (
         <>
