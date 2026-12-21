@@ -18,11 +18,13 @@ export default function LocalPlayer({
   title,
   poster,
   movieId,
+  heading,
 }: {
   url: string;
   title: string;
   poster?: string | null;
   movieId?: number;
+  heading?: string; // өгөөгүй бол "{title} үзэх"
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -259,7 +261,7 @@ export default function LocalPlayer({
   return (
     <div className="glass-container p-4 lg:p-6 select-none">
       <style>{`@media print { .protected-player { display: none !important; } }`}</style>
-      <h2 className="text-xl lg:text-2xl font-bold text-white mb-4">{title} үзэх</h2>
+      <h2 className="text-xl lg:text-2xl font-bold text-white mb-4">{heading ?? `${title} үзэх`}</h2>
       <div
         ref={boxRef}
         tabIndex={0}

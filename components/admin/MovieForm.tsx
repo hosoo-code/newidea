@@ -16,6 +16,7 @@ type FormState = {
   runtime: string;
   genres: string;
   video_url: string;
+  trailer_url: string;
   tmdb_id: string;
   published: boolean;
   category_ids: number[];
@@ -23,7 +24,7 @@ type FormState = {
 
 const empty: FormState = {
   title: "", original_title: "", overview: "", poster_url: "", backdrop_url: "",
-  release_year: "", rating: "", runtime: "", genres: "", video_url: "", tmdb_id: "",
+  release_year: "", rating: "", runtime: "", genres: "", video_url: "", trailer_url: "", tmdb_id: "",
   published: true,
   category_ids: [],
 };
@@ -56,6 +57,7 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
           runtime: movie.runtime?.toString() ?? "",
           genres: (movie.genres ?? []).join(", "),
           video_url: movie.video_url ?? "",
+          trailer_url: movie.trailer_url ?? "",
           tmdb_id: movie.tmdb_id?.toString() ?? "",
           published: movie.published,
           category_ids: movie.category_ids ?? [],
@@ -113,7 +115,7 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
   }
 
   // Том видеог 16MB-ийн хэсгүүдэд хувааж upload хийнэ. Хэсэг бүр амжилтгүй бол автоматаар дахин оролдоно.
-  async function uploadVideo(file: File) {
+  async function uploadVideo(file: File, target: "video_url" | "trailer_url" = "video_url") {
     const api = async (payload: Record<string, unknown>) => {
       const res = await fetch("/api/admin/r2-multipart", {
         method: "POST",
@@ -193,8 +195,8 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
       if (state.failed) throw state.failed;
 
       await api({ action: "complete", key, uploadId, totalParts: total });
-      set("video_url", publicUrl);
-      toast.success("Видео R2 руу орлоо – “Хадгалах” дарна уу");
+      set(target, publicUrl);
+      toast.success(target === "trailer_url" ? "Trailer R2 руу орлоо – “Хадгалах” дарна уу" : "Видео R2 руу орлоо – “Хадгалах” дарна уу");
     } catch (err) {
       if (init) await api({ action: "abort", key: init.key, uploadId: init.uploadId }).catch(() => {});
       toast.error((err as Error).message || "R2 руу upload амжилтгүй");
@@ -387,6 +389,32 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
           )}
           {f.video_url && progress === null && (
             <p className="text-xs text-green-400 truncate">✓ Видео холбогдсон: {f.video_url}</p>
+          )}
+        </div>
+      </section>
+
+      {/* 5.1 Trailer (бүх хэрэглэгчид нээлттэй) */}
+      <section className={card}>
+        <h2 className={secTitle}>Trailer</h2>
+        <div className="space-y-3">
+          <input
+            className={field}
+            value={f.trailer_url}
+            onChange={(e) => set("trailer_url", e.target.value)}
+            placeholder="YouTube / Vimeo линк эсвэл https://... .mp4"
+          />
+          <p className="text-xs text-gray-400">Trailer-ийг төлбөргүй, нэвтрээгүй хүн ч үзнэ. YouTube-ийн энгийн линкийг автоматаар embed болгоно.</p>
+          <label className={`${ghostBtn} w-full cursor-pointer ${progress !== null ? "opacity-60 pointer-events-none" : ""}`}>
+            🎞️ Trailer MP4 файл upload хийх
+            <input type="file" accept="video/mp4,video/webm" hidden disabled={progress !== null} onChange={(e) => e.target.files?.[0] && uploadVideo(e.target.files[0], "trailer_url")} />
+          </label>
+          {f.trailer_url && progress === null && (
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1 truncate text-xs text-green-400">✓ Trailer холбогдсон: {f.trailer_url}</p>
+              <button type="button" onClick={() => set("trailer_url", "")} className="shrink-0 text-xs text-red-300 underline">
+                Устгах
+              </button>
+            </div>
           )}
         </div>
       </section>

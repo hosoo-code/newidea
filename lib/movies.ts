@@ -13,6 +13,7 @@ export interface LocalMovie {
   genres: string[] | null;
   category_ids: number[] | null;
   video_url: string | null;
+  trailer_url: string | null;
   tmdb_id: number | null;
   published: boolean;
   created_at: string;
@@ -127,6 +128,27 @@ export async function adminGetMovie(id: number): Promise<LocalMovie | null> {
 }
 
 // API-аар ирсэн өгөгдлийг цэвэрлэж зөвхөн зөвшөөрөгдсөн талбар үлдээнэ
+// Trailer холбоос: YouTube / Vimeo-ийн энгийн линкийг embed болгоно. Бусад https линк (mp4/m3u8/embed) хэвээр.
+export function normalizeTrailerUrl(raw: string): string {
+  const u = new URL(raw);
+  const host = u.hostname.replace(/^www\.|^m\./, "");
+  let yt: string | null = null;
+  if (host === "youtu.be") yt = u.pathname.split("/")[1] || null;
+  else if (host === "youtube.com" || host === "youtube-nocookie.com") {
+    if (u.pathname === "/watch") yt = u.searchParams.get("v");
+    else {
+      const m = u.pathname.match(/^\/(embed|shorts|live|v)\/([\w-]{6,})/);
+      if (m) yt = m[2];
+    }
+  }
+  if (yt && /^[\w-]{6,20}$/.test(yt)) return `https://www.youtube-nocookie.com/embed/${yt}?rel=0`;
+  if (host === "vimeo.com") {
+    const id = u.pathname.match(/^\/(\d+)/)?.[1];
+    if (id) return `https://player.vimeo.com/video/${id}`;
+  }
+  return raw;
+}
+
 export function sanitizeMovieInput(body: Record<string, unknown>) {
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
   const num = (v: unknown) => {
@@ -165,6 +187,10 @@ export function sanitizeMovieInput(body: Record<string, unknown>) {
     genres,
     category_ids,
     video_url: httpsUrl(body.video_url, "Видео"),
+    trailer_url: (() => {
+      const u = httpsUrl(body.trailer_url, "Trailer");
+      return u ? normalizeTrailerUrl(u) : null;
+    })(),
     tmdb_id: num(body.tmdb_id),
     published: body.published !== false,
   };

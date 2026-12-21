@@ -10,6 +10,7 @@ create table if not exists public.movies (
   runtime int,
   genres text[] default '{}',
   video_url text,            -- iframe embed URL эсвэл шууд .mp4 / .m3u8
+  trailer_url text,          -- trailer: YouTube/Vimeo embed, шууд .mp4/.m3u8 эсвэл R2 файл (бүгдэд нээлттэй)
   tmdb_id int,
   published boolean not null default true,
   created_at timestamptz not null default now()

@@ -42,6 +42,8 @@ export default async function FilmDetailPage({ params }: Props) {
   // Төлсөн ч баталгаажаагүй (webhook ирээгүй) төлбөр байвал Wire-аас шалгаж, эрх нээгдсэн бол хуудсыг шинээр ачаална
   if (profile && !allowed && movie.video_url && (await recoverRecentPayments(profile.id))) redirect(`/films/${n}`);
   const playUrl = allowed && movie.video_url ? await signPlaybackUrl(movie.video_url) : null;
+  // Trailer бүх хүнд нээлттэй (R2 файл бол signed URL)
+  const trailerUrl = movie.trailer_url ? await signPlaybackUrl(movie.trailer_url) : null;
 
   return (
     <MediaDetailLayout className="pt-16">
@@ -82,6 +84,10 @@ export default async function FilmDetailPage({ params }: Props) {
             {movie.overview && <p className="text-gray-300 leading-relaxed">{movie.overview}</p>}
           </div>
         </div>
+
+        {trailerUrl && (
+          <LocalPlayer url={trailerUrl} title={movie.title} poster={movie.backdrop_url} heading="Трейлер" />
+        )}
 
         {!allowed && movie.video_url ? (
           <div className="glass-container p-6 sm:p-8 text-center space-y-5 max-w-md mx-auto w-full">
