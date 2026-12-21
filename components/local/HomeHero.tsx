@@ -15,7 +15,7 @@ const isFileUrl = (u: string) => /\.(mp4|webm)$/i.test(u.split("?")[0]);
 const isEmbedUrl = (u: string) => /^https:\/\/(www\.youtube-nocookie\.com\/embed\/|player\.vimeo\.com\/video\/)/.test(u);
 // Embed-ийг дуугүй, удирдлагагүй, автоматаар эхлүүлнэ
 const autoplayEmbed = (u: string) =>
-  u + (u.includes("?") ? "&" : "?") + (u.includes("vimeo") ? "autoplay=1&muted=1&background=1" : "autoplay=1&mute=1&controls=0&playsinline=1&modestbranding=1");
+  u + (u.includes("?") ? "&" : "?") + (u.includes("vimeo") ? "autoplay=1&muted=1&background=1" : "autoplay=1&mute=1&controls=0&playsinline=1&modestbranding=1&enablejsapi=1");
 
 const EMBED_PREVIEW_MS = 30000; // embed-ийн төгсгөлийг мэдэх боломжгүй тул 30 сек үзүүлээд зураг руу буцна
 
@@ -28,6 +28,7 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
   const [ready, setReady] = useState(false); // trailer-ийн эхний кадр гарсан (fade-in)
   const [muted, setMuted] = useState(true);
   const trailerRef = useRef(false);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const count = items.length;
   const activeTrailer = items[active]?.trailerUrl ?? null;
 
@@ -71,7 +72,7 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
         setReady(true);
         hide = setTimeout(stopTrailer, EMBED_PREVIEW_MS);
       }
-    }, 1500);
+    }, 600);
     return () => {
       clearTimeout(t);
       if (hide) clearTimeout(hide);
@@ -87,12 +88,22 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
     pausedUntil.current = Date.now() + 500; // дараагийн тикээр дараагийн слайд руу шилжинэ
   };
 
+  // Дууг нээх/хаах. Файл бол <video muted>, embed бол YouTube/Vimeo-ийн postMessage API-аар
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    const w = iframeRef.current?.contentWindow;
+    if (!w || !activeTrailer) return;
+    if (activeTrailer.includes("vimeo")) w.postMessage(JSON.stringify({ method: "setVolume", value: next ? 0 : 1 }), "*");
+    else w.postMessage(JSON.stringify({ event: "command", func: next ? "mute" : "unMute", args: [] }), "*");
+  };
+
   const pause = () => {
     pausedUntil.current = Date.now() + 8000;
   };
 
   return (
-    <section className="relative h-[68vh] min-h-[420px] max-h-[640px] w-full overflow-hidden" aria-roledescription="carousel">
+    <section className="relative h-[80vh] min-h-[460px] max-h-[760px] w-full overflow-hidden" aria-roledescription="carousel">
       <div
         ref={scroller}
         onScroll={onScroll}
@@ -135,6 +146,7 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
                 ) : (
                   <iframe
                     key={item.trailerUrl}
+                    ref={iframeRef}
                     src={autoplayEmbed(item.trailerUrl)}
                     title={`${movie.title} trailer`}
                     allow="autoplay; encrypted-media; picture-in-picture"
@@ -178,11 +190,16 @@ export default function HomeHero({ items }: { items: HeroItem[] }) {
         })}
       </div>
 
-      {trailerOn && ready && activeTrailer && isFileUrl(activeTrailer) && (
+      {trailerOn && ready && activeTrailer && (
+        <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> Трейлер
+        </div>
+      )}
+      {trailerOn && ready && activeTrailer && (
         <button
           type="button"
           aria-label={muted ? "Дууг нээх" : "Дууг хаах"}
-          onClick={() => setMuted((m) => !m)}
+          onClick={toggleMute}
           className="absolute bottom-12 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-black/50 text-white backdrop-blur-md active:scale-95 sm:bottom-14"
         >
           {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}

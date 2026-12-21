@@ -40,7 +40,10 @@ export default async function HomePage() {
   const baseHero = [
     ...heroMovies.map((movie) => ({ movie, badge: heroCat!.name })),
     ...all.filter((m) => !heroIds.has(m.id)).map((movie) => ({ movie, badge: "Шинэ" })),
-  ].slice(0, 10);
+  ]
+    // Trailer-тэй кинонууд баннерын эхэнд (эрэмбэ хадгалагдана)
+    .sort((a, b) => Number(!!b.movie.trailer_url) - Number(!!a.movie.trailer_url))
+    .slice(0, 10);
   // Баннер дээр trailer автоматаар тоглоно (R2 файл бол signed URL)
   const heroItems: HeroItem[] = await Promise.all(
     baseHero.map(async (it) => ({
