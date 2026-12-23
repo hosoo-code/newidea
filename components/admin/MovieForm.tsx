@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import type { LocalMovie } from "@/lib/movies";
+import type { Episode, LocalMovie } from "@/lib/movies";
 import type { Category } from "@/lib/categories";
 
 type FormState = {
@@ -20,6 +20,7 @@ type FormState = {
   tmdb_id: string;
   published: boolean;
   category_ids: number[];
+  episodes: Episode[];
 };
 
 const empty: FormState = {
@@ -27,6 +28,7 @@ const empty: FormState = {
   release_year: "", rating: "", runtime: "", genres: "", video_url: "", trailer_url: "", tmdb_id: "",
   published: true,
   category_ids: [],
+  episodes: [],
 };
 
 // Бүх кино төрөл (TMDB-тэй ижил нэртэй тул "Бөглөх" товч автоматаар сонгоно)
@@ -61,6 +63,7 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
           tmdb_id: movie.tmdb_id?.toString() ?? "",
           published: movie.published,
           category_ids: movie.category_ids ?? [],
+          episodes: movie.episodes ?? [],
         }
       : empty
   );
@@ -68,8 +71,9 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [partInfo, setPartInfo] = useState("");
+  const [season, setSeason] = useState("1");
 
-  const set = (k: keyof FormState, v: string | boolean | number[]) => setF((p) => ({ ...p, [k]: v }));
+  const set = (k: keyof FormState, v: string | boolean | number[] | Episode[]) => setF((p) => ({ ...p, [k]: v }));
 
   const selectedGenres = f.genres.split(",").map((g) => g.trim()).filter(Boolean);
   // Жагсаалтад байхгүй (өмнө гараар бичсэн) төрлийг ч сонголт болгож харуулна
@@ -115,7 +119,7 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
   }
 
   // Том видеог 16MB-ийн хэсгүүдэд хувааж upload хийнэ. Хэсэг бүр амжилтгүй бол автоматаар дахин оролдоно.
-  async function uploadVideo(file: File, target: "video_url" | "trailer_url" = "video_url") {
+  async function uploadVideo(file: File, target: "video_url" | "trailer_url" | ((url: string) => void) = "video_url") {
     const api = async (payload: Record<string, unknown>) => {
       const res = await fetch("/api/admin/r2-multipart", {
         method: "POST",
@@ -195,6 +199,10 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
       if (state.failed) throw state.failed;
 
       await api({ action: "complete", key, uploadId, totalParts: total });
+      if (typeof target === "function") {
+        target(publicUrl);
+        return true;
+      }
       set(target, publicUrl);
       toast.success(target === "trailer_url" ? "Trailer R2 руу орлоо – “Хадгалах” дарна уу" : "Видео R2 руу орлоо – “Хадгалах” дарна уу");
     } catch (err) {
@@ -208,13 +216,32 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
     }
   }
 
+  const addEpisode = (url: string) =>
+    setF((p) => {
+      const s = Number(season) || 1;
+      const last = Math.max(0, ...p.episodes.filter((e) => e.season === s).map((e) => e.episode));
+      return { ...p, episodes: [...p.episodes, { season: s, episode: last + 1, url }] };
+    });
+  const editEpisode = (i: number, patch: Partial<Episode>) =>
+    setF((p) => ({ ...p, episodes: p.episodes.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
+
+  // Олон файлыг нэрийн дарааллаар нэг нэгээр нь upload хийнэ; алдаа гарвал зогсоно
+  async function uploadEpisodes(files: File[]) {
+    files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    for (const file of files) {
+      if (!(await uploadVideo(file, addEpisode))) return;
+    }
+    toast.success("Ангиуд орлоо – “Хадгалах” дарна уу");
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     const res = await fetch(movie ? `/api/admin/movies/${movie.id}` : "/api/admin/movies", {
       method: movie ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(f),
+      // Ангигүй киноны хувьд талбарыг илгээхгүй
+      body: JSON.stringify({ ...f, episodes: movie?.episodes || f.episodes.length ? f.episodes : undefined }),
     });
     setSaving(false);
     if (!res.ok) return toast.error((await res.json()).error ?? "Алдаа гарлаа");
@@ -391,6 +418,39 @@ export default function MovieForm({ movie, categories = [] }: { movie?: LocalMov
             <p className="text-xs text-green-400 truncate">✓ Видео холбогдсон: {f.video_url}</p>
           )}
         </div>
+      </section>
+
+      {/* Олон ангит */}
+      <section className={card}>
+        <h2 className={secTitle}>Ангиуд (олон ангит бол)</h2>
+        <p className="text-xs text-gray-400">Анги нэмбэл дээрх “Видео” хэсгийн оронд ангиуд тоглоно.</p>
+        {f.episodes.map((ep, i) => (
+          <div key={i} className="space-y-2 rounded-xl border border-gray-800 p-3">
+            <div className="flex items-center gap-2 text-sm text-gray-300">
+              {(["season", "episode"] as const).map((k) => (
+                <label key={k} className="flex flex-1 items-center gap-2">
+                  {k === "season" ? "Бүлэг" : "Анги"}
+                  <input className={field} inputMode="numeric" value={ep[k] || ""} onChange={(e) => editEpisode(i, { [k]: Number(e.target.value) || 0 })} />
+                </label>
+              ))}
+              <button type="button" onClick={() => set("episodes", f.episodes.filter((_, j) => j !== i))} className="text-xs text-red-300 underline">
+                Устгах
+              </button>
+            </div>
+            <input className={field} value={ep.url} onChange={(e) => editEpisode(i, { url: e.target.value })} placeholder="https://... видео линк" />
+          </div>
+        ))}
+        <label className="flex items-center gap-2 text-sm text-gray-300">
+          Нэмэх бүлэг
+          <input className={`${field} !w-20`} inputMode="numeric" value={season} onChange={(e) => setSeason(e.target.value)} />
+        </label>
+        <button type="button" onClick={() => addEpisode("")} disabled={progress !== null} className={`${ghostBtn} w-full`}>
+          + Линкээр анги нэмэх
+        </button>
+        <label className={`${ghostBtn} w-full cursor-pointer ${progress !== null ? "opacity-60 pointer-events-none" : ""}`}>
+          {progress !== null ? `Upload хийж байна… ${progress}%` : "🎬 Ангиудын файл сонгох (олныг зэрэг)"}
+          <input type="file" accept="video/mp4,video/webm" multiple hidden disabled={progress !== null} onChange={(e) => e.target.files && uploadEpisodes([...e.target.files])} />
+        </label>
       </section>
 
       {/* 5.1 Trailer (бүх хэрэглэгчид нээлттэй) */}

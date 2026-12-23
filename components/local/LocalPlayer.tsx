@@ -18,12 +18,14 @@ export default function LocalPlayer({
   title,
   poster,
   movieId,
+  posKey,
   heading,
 }: {
   url: string;
   title: string;
   poster?: string | null;
   movieId?: number;
+  posKey?: string; // анги бүрийн байрлалыг тусад нь хадгална
   heading?: string; // өгөөгүй бол "{title} үзэх"
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -200,7 +202,7 @@ export default function LocalPlayer({
   useEffect(() => {
     const v = videoRef.current;
     if (!isFile || !v || movieId == null) return;
-    const key = `cw:pos:${movieId}`;
+    const key = `cw:pos:${posKey ?? movieId}`;
     let lastSave = 0;
     const onMeta = () => {
       try {
@@ -223,7 +225,7 @@ export default function LocalPlayer({
       v.removeEventListener("loadedmetadata", onMeta);
       v.removeEventListener("timeupdate", onTime);
     };
-  }, [isFile, movieId]);
+  }, [isFile, movieId, posKey]);
 
   useEffect(() => {
     if (!isFile) return;

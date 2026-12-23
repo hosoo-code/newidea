@@ -1,6 +1,13 @@
 import { supabasePublic, supabaseAdmin } from "./supabase";
 
+export interface Episode {
+  season: number;
+  episode: number;
+  url: string;
+}
+
 export interface LocalMovie {
+  episodes?: Episode[] | null;
   id: number;
   title: string;
   original_title: string | null;
@@ -175,7 +182,27 @@ export function sanitizeMovieInput(body: Record<string, unknown>) {
   const category_ids = Array.isArray(body.category_ids)
     ? [...new Set((body.category_ids as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n > 0))]
     : [];
+  // Ангиуд: ирсэн үед л хадгална
+  let episodes: Episode[] | undefined;
+  if (Array.isArray(body.episodes)) {
+    const seen = new Set<string>();
+    episodes = (body.episodes as Record<string, unknown>[])
+      .map((x) => {
+        const season = Number(x?.season);
+        const episode = Number(x?.episode);
+        if (![season, episode].every((n) => Number.isInteger(n) && n > 0))
+          throw new Error("Бүлэг, ангийн дугаар 1-ээс их бүхэл тоо байна");
+        const label = `${season}-р бүлэг ${episode}-р анги`;
+        const url = httpsUrl(x.url, label);
+        if (!url) throw new Error(`${label}: видео холбоос алга`);
+        if (seen.has(`${season}-${episode}`)) throw new Error(`${label} давхардсан байна`);
+        seen.add(`${season}-${episode}`);
+        return { season, episode, url };
+      })
+      .sort((a, b) => a.season - b.season || a.episode - b.episode);
+  }
   return {
+    ...(episodes && { episodes }),
     title,
     original_title: str(body.original_title),
     overview: str(body.overview),
